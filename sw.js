@@ -1,5 +1,5 @@
 // Service worker for the study notes (relative to its own scope).
-const CACHE_VERSION = 'v1';
+const CACHE_VERSION = 'v3';
 const PAGE_CACHE = 'ssit-study-page-' + CACHE_VERSION;
 const ASSET_CACHE = 'ssit-study-assets-' + CACHE_VERSION;
 
@@ -37,10 +37,17 @@ const rel = url => url.pathname.slice(scopeURL.pathname.length);
 
 self.addEventListener('install', event => {
   self.skipWaiting();
-  // index.html (large) is not precached; each asset is cached independently so one failure doesn't abort install.
-  event.waitUntil(caches.open(ASSET_CACHE).then(cache =>
-    Promise.allSettled(PRECACHE.map(p => cache.add(new Request(p, { cache: 'reload' }))))
-  ));
+  // The page itself is precached into the page cache under the same key networkFirst() uses ('./'),
+  // so an offline reload right after the first visit still works. Page loads stay network-first,
+  // so a new deploy replaces this copy on the next online visit.
+  // Each asset is cached independently so one failure doesn't abort install.
+  const pageKey = new URL('./', self.registration.scope).href;
+  event.waitUntil(Promise.allSettled([
+    caches.open(PAGE_CACHE).then(cache =>
+      fetch(new Request(pageKey, { cache: 'reload' })).then(r => r.ok ? cache.put(pageKey, r) : undefined)),
+    caches.open(ASSET_CACHE).then(cache =>
+      Promise.allSettled(PRECACHE.map(p => cache.add(new Request(p, { cache: 'reload' })))))
+  ]));
 });
 
 self.addEventListener('activate', event => {
